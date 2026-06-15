@@ -89,6 +89,32 @@ body {
   animation: pulse 2s infinite;
 }
 
+.status-dot-remote {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--text-secondary);
+}
+
+.status-dot-remote.status-connected {
+  background: var(--success-color);
+  animation: pulse 2s infinite;
+}
+
+.status-dot-remote.status-disconnected {
+  background: var(--text-secondary);
+}
+
+.status-dot-remote.status-paused {
+  background: var(--warning-color);
+  animation: pulse 2s infinite;
+}
+
+.status-dot-remote.status-error {
+  background: var(--danger-color);
+  animation: pulse 1s infinite;
+}
+
 @keyframes pulse {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.5; }
@@ -881,6 +907,82 @@ body {
   font-size: 14px;
   margin-bottom: 16px;
   color: var(--text-primary);
+}
+
+.remote-actions {
+  flex-direction: row !important;
+  gap: 10px;
+}
+
+.remote-actions .btn {
+  flex: 1;
+}
+
+.remote-status-info {
+  margin-top: 16px;
+  padding: 12px;
+  background: var(--bg-card);
+  border-radius: 8px;
+  border: 1px solid var(--border-color);
+}
+
+.status-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.status-row:last-child {
+  border-bottom: none;
+}
+
+.status-label {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.status-value {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.status-text-connected {
+  color: var(--success-color);
+}
+
+.status-text-disconnected {
+  color: var(--text-secondary);
+}
+
+.status-text-paused {
+  color: var(--warning-color);
+}
+
+.setting-item input[type="text"],
+.setting-item input[type="password"],
+.setting-item input[type="number"] {
+  padding: 8px 12px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 13px;
+}
+
+.setting-item input[type="text"]:focus,
+.setting-item input[type="password"]:focus,
+.setting-item input[type="number"]:focus {
+  outline: none;
+  border-color: var(--primary-color);
+}
+
+.setting-item input:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .file-actions {

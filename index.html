@@ -20,6 +20,10 @@
         <button class="tab-btn" data-tab="files">日志文件</button>
       </nav>
       <div class="top-actions">
+        <div class="status-indicator" id="remoteSyncIndicator" title="远程同步状态">
+          <span class="status-dot status-dot-remote" id="remoteSyncDot"></span>
+          <span id="remoteSyncText">远程同步: 未连接</span>
+        </div>
         <div class="status-indicator" id="loggingIndicator">
           <span class="status-dot" id="statusDot"></span>
           <span id="statusText">待机中</span>
@@ -251,6 +255,59 @@
               <label>单文件最大大小 (MB)</label>
               <input type="range" id="maxFileSize" min="10" max="500" step="10" value="50">
               <span class="threshold-value" id="maxFileSizeValue">50 MB</span>
+            </div>
+          </div>
+          
+          <div class="settings-section">
+            <h3>远程同步设置</h3>
+            <div class="setting-item">
+              <label class="checkbox-label">
+                <input type="checkbox" id="remoteSyncEnabled">
+                启用远程同步
+              </label>
+            </div>
+            <div class="setting-item">
+              <label>服务器端点 URL</label>
+              <input type="text" id="remoteServerUrl" placeholder="https://example.com/api/monitor/data" disabled>
+            </div>
+            <div class="setting-item">
+              <label>认证令牌 (Token)</label>
+              <input type="password" id="remoteAuthToken" placeholder="输入认证令牌" disabled>
+            </div>
+            <div class="setting-item">
+              <label>数据发送间隔 (秒)</label>
+              <input type="range" id="remoteSendInterval" min="5" max="300" step="5" value="60" disabled>
+              <span class="threshold-value" id="remoteSendIntervalValue">60秒</span>
+            </div>
+            <div class="setting-item">
+              <label>本地缓存最大条数</label>
+              <input type="number" id="remoteMaxCacheSize" min="100" max="10000" step="100" value="1000" disabled>
+            </div>
+            <div class="setting-item remote-actions">
+              <button class="btn btn-outline btn-sm" id="btnTestConnection" disabled>测试连接</button>
+              <button class="btn btn-outline btn-sm" id="btnClearRemoteCache" disabled>清空缓存</button>
+            </div>
+            <div class="remote-status-info" id="remoteStatusInfo">
+              <div class="status-row">
+                <span class="status-label">连接状态:</span>
+                <span class="status-value" id="remoteStatusValue">未连接</span>
+              </div>
+              <div class="status-row">
+                <span class="status-label">已发送:</span>
+                <span class="status-value" id="remoteTotalSent">0 条</span>
+              </div>
+              <div class="status-row">
+                <span class="status-label">失败次数:</span>
+                <span class="status-value" id="remoteTotalFailed">0 次</span>
+              </div>
+              <div class="status-row">
+                <span class="status-label">缓存队列:</span>
+                <span class="status-value" id="remoteCacheSize">0 条</span>
+              </div>
+              <div class="status-row">
+                <span class="status-label">最后发送:</span>
+                <span class="status-value" id="remoteLastSend">从未</span>
+              </div>
             </div>
           </div>
         </div>

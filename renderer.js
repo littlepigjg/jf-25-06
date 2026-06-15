@@ -24,6 +24,8 @@ document.addEventListener('DOMContentLoaded', () => {
   ipcRenderer.send('get-thresholds');
   ipcRenderer.send('get-logging-status');
   ipcRenderer.send('get-alert-history');
+  ipcRenderer.send('get-remote-config');
+  ipcRenderer.send('get-remote-sync-status');
   setDefaultDates();
 });
 
@@ -285,6 +287,17 @@ function bindEvents() {
   document.getElementById('maxFileSize').addEventListener('input', (e) => {
     document.getElementById('maxFileSizeValue').textContent = e.target.value + ' MB';
   });
+
+  document.getElementById('remoteSyncEnabled').addEventListener('change', (e) => {
+    toggleRemoteSyncInputs(e.target.checked);
+  });
+
+  document.getElementById('remoteSendInterval').addEventListener('input', (e) => {
+    document.getElementById('remoteSendIntervalValue').textContent = e.target.value + '秒';
+  });
+
+  document.getElementById('btnTestConnection').addEventListener('click', testRemoteConnection);
+  document.getElementById('btnClearRemoteCache').addEventListener('click', clearRemoteCache);
 }
 
 function switchTab(tab) {
@@ -415,6 +428,50 @@ ipcRenderer.on('old-logs-deleted', (event, result) => {
   showToast('success', `已删除 ${result.count} 个旧日志文件`);
   closeCleanModal();
   refreshFiles();
+});
+
+ipcRenderer.on('remote-config', (event, config) => {
+  updateRemoteConfigUI(config);
+});
+
+ipcRenderer.on('remote-config-updated', (event, config) => {
+  showToast('success', '远程同步配置已保存');
+  updateRemoteConfigUI(config);
+});
+
+ipcRenderer.on('remote-sync-status', (event, status) => {
+  updateRemoteSyncStatus(status);
+});
+
+ipcRenderer.on('remote-sync-success', (event, info) => {
+  updateRemoteSyncStats(info);
+});
+
+ipcRenderer.on('remote-sync-error', (event, info) => {
+  showToast('warning', `远程同步失败 (${info.retryCount}/${info.maxRetry}): ${info.error}`);
+});
+
+ipcRenderer.on('remote-sync-paused', (event, info) => {
+  showToast('error', '远程同步已暂停：连续3次发送失败，请检查网络或服务器配置');
+});
+
+ipcRenderer.on('remote-sync-data-added', (event, info) => {
+  document.getElementById('remoteCacheSize').textContent = info.cacheSize + ' 条';
+});
+
+ipcRenderer.on('remote-connection-test-result', (event, result) => {
+  if (result.success) {
+    showToast('success', '连接测试成功！');
+  } else {
+    showToast('error', `连接测试失败: ${result.error}`);
+  }
+  document.getElementById('btnTestConnection').disabled = false;
+  document.getElementById('btnTestConnection').textContent = '测试连接';
+});
+
+ipcRenderer.on('remote-cache-cleared', (event, result) => {
+  showToast('info', `已清空 ${result.count} 条缓存数据`);
+  document.getElementById('remoteCacheSize').textContent = '0 条';
 });
 
 function updateStats(data) {
@@ -720,6 +777,8 @@ function renderFiles(files) {
 
 function openSettings() {
   ipcRenderer.send('get-thresholds');
+  ipcRenderer.send('get-remote-config');
+  ipcRenderer.send('get-remote-sync-status');
   document.getElementById('settingsModal').classList.add('active');
 }
 
@@ -738,8 +797,17 @@ function saveSettings() {
   
   const logIntervalSec = parseInt(document.getElementById('logInterval').value);
   
+  const remoteConfig = {
+    enabled: document.getElementById('remoteSyncEnabled').checked,
+    serverUrl: document.getElementById('remoteServerUrl').value.trim(),
+    authToken: document.getElementById('remoteAuthToken').value,
+    sendInterval: parseInt(document.getElementById('remoteSendInterval').value) * 1000,
+    maxCacheSize: parseInt(document.getElementById('remoteMaxCacheSize').value)
+  };
+  
   ipcRenderer.send('update-thresholds', thresholds);
   ipcRenderer.send('set-log-interval', logIntervalSec * 1000);
+  ipcRenderer.send('update-remote-config', remoteConfig);
 }
 
 function openExportModal() {
@@ -868,4 +936,114 @@ function escapeHtml(text) {
   const div = document.createElement('div');
   div.textContent = text;
   return div.innerHTML;
+}
+
+function toggleRemoteSyncInputs(enabled) {
+  const inputs = ['remoteServerUrl', 'remoteAuthToken', 'remoteSendInterval', 'remoteMaxCacheSize'];
+  const buttons = ['btnTestConnection', 'btnClearRemoteCache'];
+  
+  inputs.forEach(id => {
+    document.getElementById(id).disabled = !enabled;
+  });
+  
+  buttons.forEach(id => {
+    document.getElementById(id).disabled = !enabled;
+  });
+}
+
+function updateRemoteConfigUI(config) {
+  document.getElementById('remoteSyncEnabled').checked = config.enabled;
+  document.getElementById('remoteServerUrl').value = config.serverUrl || '';
+  if (config.authToken || config.hasAuthToken) {
+    document.getElementById('remoteAuthToken').value = config.authToken || '********';
+  }
+  const intervalSec = Math.round((config.sendInterval || 60000) / 1000);
+  document.getElementById('remoteSendInterval').value = intervalSec;
+  document.getElementById('remoteSendIntervalValue').textContent = intervalSec + '秒';
+  document.getElementById('remoteMaxCacheSize').value = config.maxCacheSize || 1000;
+  
+  toggleRemoteSyncInputs(config.enabled);
+}
+
+function updateRemoteSyncStatus(status) {
+  const dot = document.getElementById('remoteSyncDot');
+  const text = document.getElementById('remoteSyncText');
+  const statusValue = document.getElementById('remoteStatusValue');
+  
+  dot.classList.remove('status-connected', 'status-disconnected', 'status-paused', 'status-error');
+  
+  let statusText = '';
+  let statusClass = '';
+  
+  switch (status.connectionStatus) {
+    case 'connected':
+      statusText = '远程同步: 已连接';
+      statusClass = 'status-connected';
+      break;
+    case 'paused':
+      statusText = '远程同步: 已暂停';
+      statusClass = 'status-paused';
+      break;
+    case 'disconnected':
+      statusText = '远程同步: 未连接';
+      statusClass = 'status-disconnected';
+      break;
+    default:
+      statusText = '远程同步: 未知';
+      statusClass = 'status-disconnected';
+  }
+  
+  dot.classList.add(statusClass);
+  text.textContent = statusText;
+  
+  if (statusValue) {
+    statusValue.textContent = getStatusText(status.connectionStatus);
+    statusValue.className = `status-value status-text-${status.connectionStatus}`;
+  }
+  
+  document.getElementById('remoteTotalSent').textContent = (status.totalSent || 0) + ' 条';
+  document.getElementById('remoteTotalFailed').textContent = (status.totalFailed || 0) + ' 次';
+  document.getElementById('remoteCacheSize').textContent = (status.cacheSize || 0) + ' 条';
+  document.getElementById('remoteLastSend').textContent = status.lastSendTime 
+    ? new Date(status.lastSendTime).toLocaleString('zh-CN') 
+    : '从未';
+}
+
+function updateRemoteSyncStats(info) {
+  document.getElementById('remoteCacheSize').textContent = info.cacheSize + ' 条';
+}
+
+function getStatusText(status) {
+  const statusMap = {
+    'connected': '正常连接',
+    'disconnected': '未连接',
+    'paused': '已暂停'
+  };
+  return statusMap[status] || status;
+}
+
+function testRemoteConnection() {
+  const btn = document.getElementById('btnTestConnection');
+  btn.disabled = true;
+  btn.textContent = '测试中...';
+  
+  const tempConfig = {
+    serverUrl: document.getElementById('remoteServerUrl').value.trim(),
+    authToken: document.getElementById('remoteAuthToken').value
+  };
+  
+  ipcRenderer.send('update-remote-config', {
+    serverUrl: tempConfig.serverUrl,
+    authToken: tempConfig.authToken
+  });
+  
+  setTimeout(() => {
+    ipcRenderer.send('test-remote-connection');
+  }, 100);
+}
+
+function clearRemoteCache() {
+  if (confirm('确定要清空本地缓存队列吗？未发送的数据将丢失。')) {
+    ipcRenderer.send('clear-remote-cache');
+  }
 }

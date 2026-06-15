@@ -2,6 +2,7 @@ const { app, BrowserWindow, ipcMain, dialog } = require('electron');
 const si = require('systeminformation');
 const path = require('path');
 const LogManager = require('./log-manager');
+const RemoteSyncManager = require('./remote-sync');
 
 let mainWindow;
 let monitoringInterval = null;
@@ -18,6 +19,15 @@ let splitStrategy = 'daily';
 let maxFileSize = 50 * 1024 * 1024;
 
 let logManager = null;
+let remoteSync = null;
+
+let remoteConfig = {
+  serverUrl: '',
+  authToken: '',
+  sendInterval: 60000,
+  enabled: false,
+  maxCacheSize: 1000
+};
 
 function createWindow() {
   mainWindow = new BrowserWindow({
@@ -72,6 +82,10 @@ function startMonitoring() {
       
       if (logManager && logManager.isLogging) {
         logManager.addRecord(data);
+      }
+      
+      if (remoteSync && remoteSync.isRunning) {
+        remoteSync.addData(data);
       }
     } catch (err) {
       console.error('数据采集错误:', err);
@@ -388,4 +402,159 @@ ipcMain.on('delete-old-logs', async (event, daysToKeep) => {
 
 ipcMain.on('get-history-data', (event) => {
   event.reply('history-data', []);
+});
+
+function initRemoteSync() {
+  remoteSync = new RemoteSyncManager({
+    serverUrl: remoteConfig.serverUrl,
+    authToken: remoteConfig.authToken,
+    sendInterval: remoteConfig.sendInterval,
+    maxCacheSize: remoteConfig.maxCacheSize
+  });
+
+  remoteSync.on('status-changed', (status) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('remote-sync-status', status);
+    }
+  });
+
+  remoteSync.on('send-success', (info) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('remote-sync-success', info);
+    }
+  });
+
+  remoteSync.on('send-error', (info) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('remote-sync-error', info);
+    }
+  });
+
+  remoteSync.on('max-retries-reached', (info) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('remote-sync-paused', info);
+    }
+  });
+
+  remoteSync.on('data-added', (info) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('remote-sync-data-added', info);
+    }
+  });
+}
+
+ipcMain.on('get-remote-config', (event) => {
+  event.reply('remote-config', {
+    ...remoteConfig,
+    hasAuthToken: !!remoteConfig.authToken
+  });
+});
+
+ipcMain.on('update-remote-config', (event, config) => {
+  const needsRestart = remoteConfig.enabled && 
+    (config.serverUrl !== remoteConfig.serverUrl ||
+     config.authToken !== remoteConfig.authToken ||
+     config.sendInterval !== remoteConfig.sendInterval ||
+     config.maxCacheSize !== remoteConfig.maxCacheSize);
+
+  remoteConfig = {
+    ...remoteConfig,
+    ...config,
+    authToken: config.authToken !== undefined ? config.authToken : remoteConfig.authToken
+  };
+
+  if (remoteSync) {
+    remoteSync.updateConfig({
+      serverUrl: remoteConfig.serverUrl,
+      authToken: remoteConfig.authToken,
+      sendInterval: remoteConfig.sendInterval,
+      maxCacheSize: remoteConfig.maxCacheSize
+    });
+  }
+
+  if (remoteConfig.enabled) {
+    if (!remoteSync) {
+      initRemoteSync();
+    }
+    if (!remoteSync.isRunning) {
+      remoteSync.start();
+    } else if (needsRestart) {
+      remoteSync.stop();
+      remoteSync.start();
+    }
+  } else {
+    if (remoteSync && remoteSync.isRunning) {
+      remoteSync.stop();
+    }
+  }
+
+  event.reply('remote-config-updated', {
+    ...remoteConfig,
+    hasAuthToken: !!remoteConfig.authToken
+  });
+});
+
+ipcMain.on('get-remote-sync-status', (event) => {
+  if (!remoteSync) {
+    event.reply('remote-sync-status', {
+      isRunning: false,
+      isPaused: false,
+      connectionStatus: 'disconnected',
+      serverUrl: remoteConfig.serverUrl,
+      sendInterval: remoteConfig.sendInterval,
+      cacheSize: 0,
+      maxCacheSize: remoteConfig.maxCacheSize,
+      currentRetryCount: 0,
+      maxRetryCount: 3,
+      lastSendTime: null,
+      totalSent: 0,
+      totalFailed: 0,
+      hasAuthToken: !!remoteConfig.authToken
+    });
+    return;
+  }
+  event.reply('remote-sync-status', remoteSync.getStatus());
+});
+
+ipcMain.on('start-remote-sync', (event) => {
+  if (!remoteSync) {
+    initRemoteSync();
+  }
+  const started = remoteSync.start();
+  if (started) {
+    remoteConfig.enabled = true;
+  }
+  event.reply('remote-sync-started', { success: started });
+});
+
+ipcMain.on('stop-remote-sync', (event) => {
+  if (remoteSync) {
+    remoteSync.stop();
+  }
+  remoteConfig.enabled = false;
+  event.reply('remote-sync-stopped', { success: true });
+});
+
+ipcMain.on('resume-remote-sync', (event) => {
+  if (remoteSync) {
+    remoteSync.resume();
+  }
+  event.reply('remote-sync-resumed', { success: true });
+});
+
+ipcMain.on('test-remote-connection', async (event) => {
+  if (!remoteSync) {
+    initRemoteSync();
+  }
+  const result = await remoteSync.testConnection();
+  event.reply('remote-connection-test-result', result);
+});
+
+ipcMain.on('clear-remote-cache', (event) => {
+  if (remoteSync) {
+    const count = remoteSync.clearCache();
+    event.reply('remote-cache-cleared', { count });
+  } else {
+    event.reply('remote-cache-cleared', { count: 0 });
+  }
 });
